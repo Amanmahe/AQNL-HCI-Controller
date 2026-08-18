@@ -1,0 +1,20 @@
+# --- directly imported by the scripts ---
+bleak==3.0.2                # BLE, used in record_gesture_slctdevice_edgeimpulse.py
+requests==2.34.2            # Studio/ingestion API calls: download_model.py,
+                             # train_model_trigger.py, classify_sample.py
+edge_impulse_linux==1.2.2   # local .eim inference: classify_local.py, controller.py
+pynput==1.7.7               # keyboard control: controller.py (was MISSING from
+                             # requirements21.txt even though controller.py needs it)
+
+# --- transitive deps of the above (requests / bleak on Linux) ---
+certifi==2026.6.17
+charset-normalizer==3.4.9
+idna==3.18
+urllib3==2.7.0
+dbus-fast==5.0.22           # bleak's Linux BlueZ backend
+websockets==16.1            # used internally by edge_impulse_linux's SDK
+
+# --- optional: only if you want the beep-on-record feature in
+#     record_gesture_slctdevice_edgeimpulse.py (pip install sounddevice numpy) ---
+# numpy==2.5.1
+# sounddevice
