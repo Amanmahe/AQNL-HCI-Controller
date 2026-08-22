@@ -1,20 +1,40 @@
-# --- directly imported by the scripts ---
-bleak==3.0.2                # BLE, used in record_gesture_slctdevice_edgeimpulse.py
-requests==2.34.2            # Studio/ingestion API calls: download_model.py,
-                             # train_model_trigger.py, classify_sample.py
-edge_impulse_linux==1.2.2   # local .eim inference: classify_local.py, controller.py
-pynput==1.7.7               # keyboard control: controller.py (was MISSING from
-                             # requirements21.txt even though controller.py needs it)
+# EMG and Motion Based Gesture Recognition Game (Arduino UNO Q + NPG Lite)
+# Python package dependencies for the UNO Q side - gui_app.py,
+# record_gesture_slctdevice_edgeimpulse.py, train_model_trigger.py,
+# download_model.py, classify_local.py, and neurostrike.py all together.
+#
+# If you're only setting up the RECEIVING laptop (running just
+# gesture_key_mapper_gui.py to turn network gestures into local
+# keystrokes on that machine), you don't need this whole file - see
+# requirements-receiver.txt instead, it's much lighter.
+#
+# tkinter (the GUI toolkit gui_app.py and gesture_key_mapper_gui.py both
+# use) is NOT listed here because it isn't installed via pip - see the
+# setup scripts (run_windows.bat / run_linux.sh), which handle it
+# separately (it ships with Python on Windows/macOS, and is a separate
+# OS package - python3-tk - on Debian/Ubuntu/the Uno Q).
+#
+# numpy, pyaudio, and opencv-python-headless are NOT this project's own
+# dependencies - they're transitive imports forced by edge_impulse_linux
+# itself, whose __init__.py unconditionally imports its audio.py and
+# camera.py submodules even though this app only uses the plain
+# ImpulseRunner. Listed explicitly here so they install up front instead
+# of surfacing one at a time as ModuleNotFoundError. opencv-python-headless
+# (not plain opencv-python) is used deliberately - this app never touches
+# OpenCV's GUI/display features, and the headless build skips pulling in
+# X11/OpenGL system libraries that are often missing on a minimal board
+# image (a very likely NEXT error if you install plain opencv-python
+# instead).
 
-# --- transitive deps of the above (requests / bleak on Linux) ---
-certifi==2026.6.17
-charset-normalizer==3.4.9
-idna==3.18
-urllib3==2.7.0
-dbus-fast==5.0.22           # bleak's Linux BlueZ backend
-websockets==16.1            # used internally by edge_impulse_linux's SDK
-
-# --- optional: only if you want the beep-on-record feature in
-#     record_gesture_slctdevice_edgeimpulse.py (pip install sounddevice numpy) ---
-# numpy==2.5.1
-# sounddevice
+bleak>=0.21                           # BLE connection to the NPG Lite device(s)
+pynput>=1.7                           # local keystroke output (Settings tab, gesture_key_mapper_gui.py)
+requests>=2.31                        # Edge Impulse Studio API calls (Train && Deploy tab, download_model.py)
+pygame>=2.5                           # NEUROSTRIKE's rendering/input/audio (neurostrike.py)
+edge_impulse_linux>=1.0               # runs the trained .eim model (gui_app.py's ImpulseRunner)
+numpy>=1.22                           # edge_impulse_linux's own dependency
+pyaudio>=0.2.13                       # edge_impulse_linux.audio - unused here, imported unconditionally
+opencv-python-headless>=4.5.1.48,<5   # edge_impulse_linux.camera - unused here, imported unconditionally
+sounddevice>=0.4                      # play_go_cue/play_stop_cue's most reliable audio backend -
+                                       # without this AND without aplay/paplay installed at the OS
+                                       # level, beeps silently fall back to the terminal bell, which
+                                       # is muted by default and produces no audible sound at all.

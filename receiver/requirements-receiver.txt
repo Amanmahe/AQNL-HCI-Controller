@@ -1,0 +1,9 @@
+# EMG and Motion Based Gesture Recognition Game (Arduino UNO Q + NPG Lite)
+# Minimal dependencies for the RECEIVING computer only - i.e. you're just
+# running gesture_key_mapper_gui.py there to turn gestures streamed over
+# the network from the UNO Q into real keystrokes on this machine. Works
+# on Windows, macOS, or Linux.
+#
+# tkinter is NOT listed here (see requirements.txt's note - same reasoning).
+
+pynput>=1.7

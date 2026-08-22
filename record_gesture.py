@@ -135,7 +135,17 @@ except ImportError:
 # ==============================
 DATA_CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8"
 CONTROL_CHAR_UUID = "0000ff01-0000-1000-8000-00805f9b34fb"
+IMU_CHAR_UUID = "5a153fa9-7be0-400c-8ef8-d84502b31c4d"  # raw accel (notify only, see firmware imuTask())
 DEVICE_NAME_PREFIX = "NPG-Lite-Band"
+
+# One IMU sample on the wire is 7 bytes: 1 byte in-packet sample counter,
+# then 3x signed int16 (big-endian - firmware packs with highByte()/
+# lowByte()) for raw ax, ay, az. A single notification can carry a
+# variable number of these back-to-back (however many samples the
+# firmware's accel FIFO had ready), NOT a fixed batch size like EMG's
+# SAMPLES_PER_PACKET.
+IMU_SAMPLE_SIZE = 7
+ACCEL_BUFFER_MAXLEN = 2000  # ~a few seconds at typical accel ODR; bounds memory for long sessions
 
 SAMPLES_PER_PACKET = 20  # BLOCK_COUNT in firmware
 OUTPUT_ROOT = "training_data"
@@ -509,6 +519,15 @@ class DeviceRecorder:
         self.client = None
         self.rows = []
 
+        # Accelerometer (IMU) is OFF by default - a device only starts
+        # collecting into accel_rows once start_accel_streaming() has been
+        # called on it (see accel_calibrate.py / classify_local.py's
+        # --accel flag). accel_rows holds (t, counter, ax, ay, az) tuples,
+        # trimmed to the last ACCEL_BUFFER_MAXLEN samples so a long-running
+        # session doesn't grow this unbounded.
+        self.accel_streaming = False
+        self.accel_rows = []
+
         # One filter pair PER CHANNEL — never share instances across channels
         self.notch_filters = []
         self.emg_filters = []
@@ -542,6 +561,25 @@ class DeviceRecorder:
             offset += 1 + self.channels * 2
             self.rows.append([t, counter] + filtered_vals)
 
+    def handle_imu_notify(self, _, data: bytearray):
+        """Parses raw accel notifications - see IMU_SAMPLE_SIZE's comment
+        above for the wire format. Unlike handle_notify() (EMG), a
+        notification here can be a variable number of whole 7-byte
+        records, so we just walk it in 7-byte strides instead of checking
+        against one fixed expected_len; any leftover partial tail
+        (shouldn't normally happen) is dropped rather than crashing."""
+        n_samples = len(data) // IMU_SAMPLE_SIZE
+        if n_samples == 0:
+            return
+        t = time.time()
+        for i in range(n_samples):
+            offset = i * IMU_SAMPLE_SIZE
+            counter = data[offset]
+            ax, ay, az = struct.unpack_from(">hhh", data, offset + 1)
+            self.accel_rows.append((t, counter, ax, ay, az))
+        if len(self.accel_rows) > ACCEL_BUFFER_MAXLEN:
+            del self.accel_rows[: len(self.accel_rows) - ACCEL_BUFFER_MAXLEN]
+
     async def connect(self):
         """Just connect + subscribe. Must be called ONE DEVICE AT A TIME —
         BlueZ can't handle concurrent Connect() calls (raises
@@ -549,6 +587,28 @@ class DeviceRecorder:
         self.client = BleakClient(self.ble_device.address)
         await self.client.connect()
         await self.client.start_notify(DATA_CHAR_UUID, self.handle_notify)
+
+    async def start_accel_streaming(self):
+        """Subscribe to this device's IMU characteristic. Independent of
+        start_streaming()/START-STOP (those control the EMG data
+        characteristic only) - the firmware's imuTask() streams accel
+        continuously whenever `streaming` is true, i.e. as soon as EMG
+        streaming has been started with start_streaming(). Safe to call
+        even if this device was never intended to be the accel source;
+        just don't call it and accel_rows simply stays empty."""
+        if self.accel_streaming:
+            return
+        await self.client.start_notify(IMU_CHAR_UUID, self.handle_imu_notify)
+        self.accel_streaming = True
+
+    async def stop_accel_streaming(self):
+        if not self.accel_streaming:
+            return
+        try:
+            await self.client.stop_notify(IMU_CHAR_UUID)
+        except Exception as e:
+            print(f"  (warning) failed to stop accel notify for {self.name}: {e}")
+        self.accel_streaming = False
 
     async def start_streaming(self):
         """Send START command. Safe to call concurrently once all devices
@@ -558,6 +618,8 @@ class DeviceRecorder:
         await self.client.write_gatt_char(CONTROL_CHAR_UUID, b"START", response=True)
 
     async def stop_and_disconnect(self):
+        if self.accel_streaming:
+            await self.stop_accel_streaming()
         try:
             await self.client.write_gatt_char(CONTROL_CHAR_UUID, b"STOP", response=True)
             await self.client.stop_notify(DATA_CHAR_UUID)
